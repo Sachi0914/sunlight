@@ -1,0 +1,1478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>太阳能助手 · 最佳角度计算器</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* 写实风调色板：天空蓝 + 暖橙太阳 + 白卡片 */
+    --sky-top: #4a8fc7;
+    --sky-mid: #87ceeb;
+    --sky-low: #c8e6f5;
+    --sun: #ff8c42;
+    --sun-bright: #ffb547;
+    --sun-soft: #ffd9a8;
+    --ground-green: #7a9b4a;
+    --ground-roof: #9aa0a8;
+    --ground-sand: #c2b280;
+    --panel-dark: #0a1f3d;
+    --panel-cell: #1a3a6a;
+    --panel-frame: #8a96a8;
+
+    /* 卡片 */
+    --card-bg: rgba(255, 255, 255, 0.96);
+    --card-border: rgba(255, 255, 255, 0.4);
+    --card-shadow: 0 4px 20px rgba(0, 30, 60, 0.12);
+    --card-shadow-hover: 0 6px 28px rgba(0, 30, 60, 0.18);
+
+    /* 文字 */
+    --text-primary: #1a2a3a;
+    --text-secondary: #5a6a7a;
+    --text-muted: #8a9aaa;
+    --text-on-dark: #ffffff;
+
+    /* 状态色 */
+    --good: #3aaf6a;
+    --warn: #e89a3a;
+    --bad: #d8504a;
+
+    --font-body: 'Inter', 'Noto Sans SC', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  #canvas-container { position: fixed; inset: 0; z-index: 1; }
+
+  /* ===== 顶部状态条 ===== */
+  .topbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 64px;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 24px;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+    z-index: 10;
+  }
+  .logo {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 16px; font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: 0.02em;
+  }
+  .logo-icon {
+    width: 28px; height: 28px;
+    background: linear-gradient(135deg, var(--sun) 0%, var(--sun-bright) 100%);
+    border-radius: 50%;
+    box-shadow: 0 2px 8px rgba(255, 140, 66, 0.35);
+    position: relative;
+  }
+  .logo-icon::after {
+    content: ''; position: absolute; inset: 6px;
+    background: white; border-radius: 50%;
+    opacity: 0.3;
+  }
+  .logo-text small {
+    display: block; font-size: 10px; font-weight: 400;
+    color: var(--text-muted); letter-spacing: 0.15em;
+    margin-top: 1px;
+  }
+  .topbar-info {
+    display: flex; gap: 18px; align-items: center;
+    font-size: 12px;
+  }
+  .info-chip {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 12px;
+    background: rgba(0, 0, 0, 0.04);
+    border-radius: 18px;
+    color: var(--text-secondary);
+  }
+  .info-chip-label { color: var(--text-muted); font-size: 10px; letter-spacing: 0.08em; }
+  .info-chip-value { color: var(--text-primary); font-weight: 600; font-feature-settings: "tnum"; }
+  .info-chip-value.sun { color: var(--sun); }
+
+  /* ===== 右侧面板 ===== */
+  .panel {
+    position: fixed; top: 80px; right: 16px; bottom: 16px;
+    width: 380px; z-index: 10;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .panel::-webkit-scrollbar { width: 4px; }
+  .panel::-webkit-scrollbar-track { background: transparent; }
+  .panel::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.18); border-radius: 2px; }
+
+  .card {
+    background: var(--card-bg);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 12px;
+    box-shadow: var(--card-shadow);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--card-border);
+    transition: box-shadow 0.2s;
+  }
+  .card-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    font-size: 11px; font-weight: 600;
+    color: var(--text-secondary);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  .card-badge {
+    font-size: 10px; font-weight: 500;
+    color: var(--text-muted);
+    background: rgba(0, 0, 0, 0.04);
+    padding: 2px 8px; border-radius: 10px;
+  }
+
+  /* 城市预设：横向滚动 */
+  .city-scroll {
+    display: flex; gap: 6px;
+    overflow-x: auto;
+    margin: 0 -16px;
+    padding: 0 16px 4px;
+  }
+  .city-scroll::-webkit-scrollbar { height: 2px; }
+  .city-btn {
+    flex-shrink: 0;
+    background: rgba(0, 0, 0, 0.04);
+    border: 1px solid transparent;
+    color: var(--text-secondary);
+    padding: 6px 12px;
+    font-size: 12px; font-weight: 500;
+    cursor: pointer; border-radius: 16px;
+    transition: all 0.15s;
+    font-family: inherit;
+  }
+  .city-btn:hover { background: rgba(255, 140, 66, 0.08); color: var(--text-primary); }
+  .city-btn.active {
+    background: var(--sun);
+    color: white;
+    border-color: var(--sun);
+  }
+
+  /* 场景切换 */
+  .scene-tabs {
+    display: flex; gap: 4px;
+    background: rgba(0, 0, 0, 0.04);
+    padding: 3px; border-radius: 8px;
+  }
+  .scene-tab {
+    flex: 1; padding: 6px 8px;
+    background: transparent; border: none;
+    font-size: 11px; font-weight: 500;
+    color: var(--text-secondary);
+    cursor: pointer; border-radius: 6px;
+    transition: all 0.15s;
+    font-family: inherit;
+  }
+  .scene-tab.active {
+    background: white;
+    color: var(--text-primary);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  }
+
+  /* 参数行 */
+  .param-row {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .param-row:last-child { margin-bottom: 0; }
+  .param-label { font-size: 12px; color: var(--text-secondary); }
+  .param-value {
+    font-size: 14px; font-weight: 600;
+    color: var(--text-primary);
+    font-feature-settings: "tnum";
+  }
+  .param-value .unit {
+    font-size: 10px; color: var(--text-muted); font-weight: 400;
+    margin-left: 2px;
+  }
+  .slider {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 4px;
+    background: rgba(0, 0, 0, 0.08);
+    border-radius: 2px; outline: none;
+    cursor: pointer;
+    margin: 4px 0 2px;
+  }
+  .slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: white;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 0 2px var(--sun);
+    cursor: pointer; border: none;
+  }
+  .slider::-moz-range-thumb {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: white;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2), 0 0 0 2px var(--sun);
+    cursor: pointer; border: none;
+  }
+  .slider-marks {
+    display: flex; justify-content: space-between;
+    font-size: 9px; color: var(--text-muted);
+    font-feature-settings: "tnum";
+  }
+
+  /* 日期选择 */
+  .date-row {
+    display: flex; gap: 6px;
+  }
+  .date-row select {
+    flex: 1;
+    background: rgba(0, 0, 0, 0.04);
+    border: 1px solid transparent;
+    color: var(--text-primary);
+    padding: 6px 10px;
+    font-size: 12px; font-weight: 500;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s;
+  }
+  .date-row select:hover { background: rgba(0, 0, 0, 0.06); }
+  .date-row select:focus { outline: 2px solid var(--sun); outline-offset: -2px; }
+
+  /* 核心结果：大字展示 */
+  .result-big {
+    text-align: center;
+    padding: 8px 0 4px;
+  }
+  .result-big-value {
+    font-size: 42px; font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1;
+    font-feature-settings: "tnum";
+    letter-spacing: -0.02em;
+  }
+  .result-big-value .unit {
+    font-size: 18px; color: var(--text-muted); font-weight: 500;
+    margin-left: 4px;
+  }
+  .result-big-label {
+    font-size: 11px; color: var(--text-secondary);
+    margin-top: 4px; letter-spacing: 0.06em;
+  }
+  .result-big-suffix {
+    font-size: 13px; color: var(--text-muted);
+    margin-top: 2px; font-weight: 500;
+  }
+
+  .result-grid-2 {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .result-mini {
+    background: rgba(0, 0, 0, 0.03);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .result-mini-label {
+    font-size: 10px; color: var(--text-muted);
+    letter-spacing: 0.1em;
+    margin-bottom: 4px;
+  }
+  .result-mini-value {
+    font-size: 18px; font-weight: 600;
+    color: var(--text-primary);
+    font-feature-settings: "tnum";
+  }
+  .result-mini-value .unit {
+    font-size: 11px; color: var(--text-muted); font-weight: 400;
+    margin-left: 2px;
+  }
+  .result-mini-value.good { color: var(--good); }
+  .result-mini-value.warn { color: var(--warn); }
+  .result-mini-value.bad { color: var(--bad); }
+
+  /* 效率条 */
+  .efficiency-bar {
+    margin-top: 10px;
+  }
+  .efficiency-bar-fill {
+    height: 6px;
+    background: linear-gradient(90deg, var(--bad) 0%, var(--warn) 50%, var(--good) 100%);
+    border-radius: 3px;
+    transition: width 0.25s;
+    position: relative;
+  }
+
+  /* 板型对比条形图 */
+  .compare-bars { display: flex; flex-direction: column; gap: 10px; }
+  .compare-bar {
+    display: grid; grid-template-columns: 70px 1fr 70px;
+    align-items: center; gap: 10px;
+  }
+  .compare-bar-label {
+    font-size: 11px; font-weight: 500;
+    color: var(--text-primary);
+    text-align: right;
+  }
+  .compare-bar-label small {
+    display: block; font-size: 9px;
+    color: var(--text-muted); font-weight: 400;
+    margin-top: 1px;
+  }
+  .compare-bar-track {
+    height: 18px;
+    background: rgba(0, 0, 0, 0.04);
+    border-radius: 9px;
+    overflow: hidden;
+    position: relative;
+  }
+  .compare-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--c1) 0%, var(--c2) 100%);
+    border-radius: 9px;
+    transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  }
+  .compare-bar-value {
+    font-size: 12px; font-weight: 600;
+    color: var(--text-primary);
+    font-feature-settings: "tnum";
+  }
+  .compare-bar-value small {
+    font-size: 9px; color: var(--text-muted);
+    font-weight: 500; margin-left: 2px;
+  }
+  .compare-bar-value .delta {
+    display: block; font-size: 9px;
+    color: var(--good); font-weight: 500;
+    margin-top: 1px;
+  }
+  .compare-bar-value .delta.neutral { color: var(--text-muted); }
+  .compare-bar-value .delta.negative { color: var(--bad); }
+
+  /* 日出日落 */
+  .sun-time-grid {
+    display: grid; grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+    text-align: center;
+  }
+  .sun-time-item {
+    background: rgba(0, 0, 0, 0.03);
+    border-radius: 8px;
+    padding: 8px 4px;
+  }
+  .sun-time-item .label {
+    font-size: 9px; color: var(--text-muted);
+    letter-spacing: 0.1em;
+    margin-bottom: 4px;
+  }
+  .sun-time-item .value {
+    font-size: 16px; font-weight: 600;
+    color: var(--text-primary);
+    font-feature-settings: "tnum";
+  }
+
+  /* 左下角：场景提示 */
+  .scene-hint {
+    position: fixed; bottom: 20px; left: 20px; z-index: 10;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 11px; color: var(--text-secondary);
+    box-shadow: var(--card-shadow);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .scene-hint .key {
+    color: var(--text-primary);
+    background: rgba(0, 0, 0, 0.06);
+    padding: 1px 6px; border-radius: 3px;
+    font-weight: 500;
+  }
+  .scene-hint .sep {
+    color: var(--text-muted);
+  }
+
+  /* 响应式 */
+  @media (max-width: 900px) {
+    .panel { width: 340px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<!-- 顶部状态条 -->
+<header class="topbar">
+  <div class="logo">
+    <span class="logo-icon"></span>
+    <span class="logo-text">
+      太阳能助手
+      <small>SOLAR CALCULATOR</small>
+    </span>
+  </div>
+  <div class="topbar-info">
+    <div class="info-chip">
+      <span class="info-chip-label">城市</span>
+      <span class="info-chip-value" id="tb-city">北京</span>
+    </div>
+    <div class="info-chip">
+      <span class="info-chip-label">日期</span>
+      <span class="info-chip-value" id="tb-date">7月14日</span>
+    </div>
+    <div class="info-chip">
+      <span class="info-chip-label">时刻</span>
+      <span class="info-chip-value" id="tb-time">14:00</span>
+    </div>
+    <div class="info-chip">
+      <span class="info-chip-label">太阳高度</span>
+      <span class="info-chip-value sun" id="tb-sun-alt">--°</span>
+    </div>
+  </div>
+</header>
+
+<!-- 右侧面板 -->
+<aside class="panel">
+
+  <!-- 场景切换 -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">场景</span>
+      <span class="card-badge" id="scene-label">草地</span>
+    </div>
+    <div class="scene-tabs" id="scene-tabs">
+      <button class="scene-tab active" data-scene="grass">草地</button>
+      <button class="scene-tab" data-scene="roof">屋顶</button>
+      <button class="scene-tab" data-scene="sand">沙地</button>
+    </div>
+  </div>
+
+  <!-- 城市预设 -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">城市预设</span>
+      <span class="card-badge" id="lat-badge">39.9°N</span>
+    </div>
+    <div class="city-scroll" id="city-scroll"></div>
+  </div>
+
+  <!-- 地点与时间 -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">地点与时间</span>
+    </div>
+
+    <div style="margin-bottom: 14px;">
+      <div class="param-row">
+        <span class="param-label">纬度</span>
+        <span class="param-value" id="val-lat">39.9<span class="unit">°N</span></span>
+      </div>
+      <input type="range" class="slider" id="r-lat" min="-55" max="65" value="39.9" step="0.1">
+      <div class="slider-marks"><span>南纬55°</span><span>0°</span><span>北纬65°</span></div>
+    </div>
+
+    <div style="margin-bottom: 14px;">
+      <div class="param-row">
+        <span class="param-label">日期</span>
+        <span class="param-value" id="val-date">7月14日</span>
+      </div>
+      <div class="date-row">
+        <select id="sel-month"></select>
+        <select id="sel-day"></select>
+      </div>
+    </div>
+
+    <div>
+      <div class="param-row">
+        <span class="param-label">时刻</span>
+        <span class="param-value" id="val-time">14:00</span>
+      </div>
+      <input type="range" class="slider" id="r-time" min="0" max="24" value="14" step="0.0833">
+      <div class="slider-marks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+    </div>
+  </div>
+
+  <!-- 太阳位置（核心大字） -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">太阳位置</span>
+      <span class="card-badge" id="sun-state">白天</span>
+    </div>
+    <div class="result-big">
+      <div class="result-big-value" id="c-altitude">--<span class="unit">°</span></div>
+      <div class="result-big-label">太阳高度角</div>
+      <div class="result-big-suffix" id="c-azimuth">方位角 --°</div>
+    </div>
+  </div>
+
+  <!-- 太阳能板接收情况（核心大字） -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">太阳能板接收</span>
+      <span class="card-badge" id="panel-state">--</span>
+    </div>
+
+    <!-- 板参数 -->
+    <div style="margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid rgba(0,0,0,0.06);">
+      <div style="margin-bottom: 10px;">
+        <div class="param-row">
+          <span class="param-label">板倾角（从水平）</span>
+          <span class="param-value" id="val-tilt">33.0<span class="unit">°</span></span>
+        </div>
+        <input type="range" class="slider" id="r-tilt" min="0" max="90" value="33" step="0.5">
+      </div>
+      <div>
+        <div class="param-row">
+          <span class="param-label">板朝向（从正南）</span>
+          <span class="param-value" id="val-azimuth">0<span class="unit">°</span></span>
+        </div>
+        <input type="range" class="slider" id="r-azimuth" min="-180" max="180" value="0" step="1">
+        <div class="slider-marks"><span>东</span><span>南</span><span>西</span></div>
+      </div>
+    </div>
+
+    <!-- 接收结果 -->
+    <div class="result-grid-2">
+      <div class="result-mini">
+        <div class="result-mini-label">太阳直射角</div>
+        <div class="result-mini-value" id="c-incidence">--<span class="unit">°</span></div>
+      </div>
+      <div class="result-mini">
+        <div class="result-mini-label">瞬时发电效率</div>
+        <div class="result-mini-value" id="c-efficiency">--<span class="unit">%</span></div>
+      </div>
+    </div>
+    <div class="efficiency-bar">
+      <div class="efficiency-bar-fill" id="eff-fill" style="width: 0%; background: var(--good);"></div>
+    </div>
+    <div style="margin-top: 10px; padding: 8px 10px; background: rgba(255, 140, 66, 0.08); border-radius: 8px;">
+      <div class="param-row">
+        <span class="param-label" style="color: var(--sun);">📌 年最佳倾角建议</span>
+        <span class="param-value" style="color: var(--sun);" id="c-optimal">--<span class="unit">°</span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 日出日落 -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">日出日落</span>
+    </div>
+    <div class="sun-time-grid">
+      <div class="sun-time-item">
+        <div class="label">日出</div>
+        <div class="value" id="c-sunrise">--:--</div>
+      </div>
+      <div class="sun-time-item">
+        <div class="label">日落</div>
+        <div class="value" id="c-sunset">--:--</div>
+      </div>
+      <div class="sun-time-item">
+        <div class="label">日照</div>
+        <div class="value" id="c-daylight">--<span style="font-size:10px;color:var(--text-muted);">h</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 板型对比（条形图） -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">五种方案年发电量对比</span>
+      <span class="card-badge" id="city-compare-name">北京</span>
+    </div>
+    <div class="compare-bars" id="compare-bars"></div>
+    <div style="font-size: 10px; color: var(--text-muted); margin-top: 10px; line-height: 1.5;">
+      按当前纬度估算。1kW 装机，固定 = 当前角度。
+    </div>
+  </div>
+
+</aside>
+
+<!-- 左下角操作提示 -->
+<div class="scene-hint">
+  <span><span class="key">拖动</span>旋转视角</span>
+  <span class="sep">·</span>
+  <span><span class="key">滚轮</span>缩放</span>
+  <span class="sep">·</span>
+  <span><span class="key">时刻滑杆</span>太阳实时动</span>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// =====================================================================
+// 太阳角度公式（保留原版正确计算）
+// =====================================================================
+const D2R = Math.PI / 180;
+const R2D = 180 / Math.PI;
+
+function declination(n) {
+  return 23.45 * Math.sin(D2R * (360 / 365) * (284 + n));
+}
+function hourAngle(hour) { return 15 * (hour - 12); }
+function sunAltitude(lat, dec, ha) {
+  const phi = lat * D2R, delta = dec * D2R, omega = ha * D2R;
+  const sinAlpha = Math.sin(phi) * Math.sin(delta) +
+                   Math.cos(phi) * Math.cos(delta) * Math.cos(omega);
+  return R2D * Math.asin(Math.max(-1, Math.min(1, sinAlpha)));
+}
+function sunAzimuth(lat, dec, ha, alt) {
+  if (alt <= 0) return null;
+  const phi = lat * D2R, delta = dec * D2R;
+  const cosA = (Math.sin(delta) - Math.sin(alt * D2R) * Math.sin(phi)) /
+               (Math.cos(alt * D2R) * Math.cos(phi));
+  const acosA = R2D * Math.acos(Math.max(-1, Math.min(1, cosA)));
+  let A_from_north = ha >= 0 ? (360 - acosA) : acosA;
+  let A_from_south = A_from_north - 180;
+  if (A_from_south > 180) A_from_south -= 360;
+  if (A_from_south < -180) A_from_south += 360;
+  return A_from_south;
+}
+function sunriseSunset(lat, dec) {
+  const phi = lat * D2R, delta = dec * D2R;
+  const cosOmegaS = -Math.tan(phi) * Math.tan(delta);
+  if (cosOmegaS > 1) return null;
+  if (cosOmegaS < -1) return { sunrise: 0, sunset: 24, omegaS: 180 };
+  const omegaS = R2D * Math.acos(cosOmegaS);
+  return { sunrise: 12 - omegaS / 15, sunset: 12 + omegaS / 15, omegaS };
+}
+function incidenceAngle(alt, az, tilt, panelAz) {
+  if (alt <= 0) return 180;
+  const alpha = alt * D2R, A = az * D2R;
+  const beta = tilt * D2R, gamma = panelAz * D2R;
+  const cosT = Math.sin(alpha) * Math.cos(beta) +
+               Math.cos(alpha) * Math.sin(beta) * Math.cos(A - gamma);
+  return R2D * Math.acos(Math.max(-1, Math.min(1, cosT)));
+}
+function optimalAnnualTilt(lat) { return Math.abs(lat) * 0.83 + 4.5; }
+function instantaneousPower(alt, az, tilt, panelAz) {
+  if (alt <= 0) return 0;
+  const theta = incidenceAngle(alt, az, tilt, panelAz);
+  const cosT = Math.cos(theta * D2R);
+  if (cosT < 0) return 0;
+  return cosT * 0.85;
+}
+function computeDailyEnergy(lat, tilt, panelAz, n) {
+  const dec = declination(n);
+  const sr = sunriseSunset(lat, dec);
+  if (!sr) return 0;
+  let energy = 0;
+  const dt = 0.25;
+  for (let t = sr.sunrise; t <= sr.sunset; t += dt) {
+    const ha = hourAngle(t);
+    const alt = sunAltitude(lat, dec, ha);
+    if (alt > 0) {
+      const az = sunAzimuth(lat, dec, ha, alt);
+      energy += instantaneousPower(alt, az, tilt, panelAz) * dt;
+    }
+  }
+  return energy;
+}
+function computeYearlyForPeriod(lat, tilt, panelAz, startDay, endDay) {
+  let total = 0;
+  for (let n = startDay; n <= endDay; n += 5) {
+    total += computeDailyEnergy(lat, tilt, panelAz, n) * 5;
+  }
+  return total;
+}
+function computeYearlyEnergy(lat, tilt, panelAz) {
+  let total = 0;
+  for (let n = 1; n <= 365; n += 5) total += computeDailyEnergy(lat, tilt, panelAz, n) * 5;
+  return total;
+}
+
+// =====================================================================
+// STATE & DATA
+// =====================================================================
+const state = {
+  lat: 39.9, month: 7, day: 14, time: 14,
+  tilt: 33, azimuth: 0, scene: 'grass',
+  cityName: '北京'
+};
+
+const CITIES = [
+  { name: '北京', lat: 39.90 }, { name: '上海', lat: 31.23 },
+  { name: '广州', lat: 23.13 }, { name: '拉萨', lat: 29.65 },
+  { name: '哈尔滨', lat: 45.75 }, { name: '乌鲁木齐', lat: 43.83 },
+  { name: '成都', lat: 30.67 }, { name: '海口', lat: 20.02 },
+  { name: '昆明', lat: 25.04 }, { name: '东京', lat: 35.68 },
+  { name: '纽约', lat: 40.71 }, { name: '伦敦', lat: 51.51 },
+  { name: '悉尼', lat: -33.87 }, { name: '新加坡', lat: 1.35 }
+];
+const MONTHS_CN = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+const MONTHS_DAYS = [31,28,31,30,31,30,31,31,30,31,30,31];
+function dayOfYear(m, d) {
+  let n = 0;
+  for (let i = 0; i < m - 1; i++) n += MONTHS_DAYS[i];
+  return n + d;
+}
+
+// =====================================================================
+// 3D SCENE
+// =====================================================================
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+
+// 天空：根据太阳高度动态变化
+const skyCanvas = document.createElement('canvas');
+skyCanvas.width = 4; skyCanvas.height = 512;
+function makeSkyTexture(alt) {
+  const c = skyCanvas.getContext('2d');
+  const g = c.createLinearGradient(0, 0, 0, 512);
+  let top, mid, low;
+  if (alt <= 0) {
+    // 夜晚
+    top = '#0a1a3a'; mid = '#1a2a4a'; low = '#2a3a5a';
+  } else if (alt < 10) {
+    // 日出日落
+    top = '#5a7a9a'; mid = '#c89878'; low = '#f0c898';
+  } else if (alt < 30) {
+    // 早晚
+    top = '#6a9ec8'; mid = '#9ec5e8'; low = '#d8e8f0';
+  } else {
+    // 白天
+    top = '#4a8fc7'; mid = '#87ceeb'; low = '#c8e6f5';
+  }
+  g.addColorStop(0, top);
+  g.addColorStop(0.55, mid);
+  g.addColorStop(1, low);
+  c.fillStyle = g;
+  c.fillRect(0, 0, 4, 512);
+  const tex = new THREE.CanvasTexture(skyCanvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+let skyTex = makeSkyTexture(45);
+scene.background = skyTex;
+scene.fog = new THREE.Fog(0xb0d0e8, 250, 800);
+
+// 相机偏左放，让 3D 场景在面板左侧可见
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 5000);
+camera.position.set(30, 18, 50);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 25;
+controls.maxDistance = 200;
+// 把视野中心偏左，让板子显示在面板左侧
+controls.target.set(-50, 6, 0);
+
+// 灯光
+scene.add(new THREE.AmbientLight(0x8aa8c8, 0.5));
+
+const sunLight = new THREE.DirectionalLight(0xfff0d0, 1.2);
+sunLight.position.set(100, 100, 50);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.left = -60;
+sunLight.shadow.camera.right = 60;
+sunLight.shadow.camera.top = 60;
+sunLight.shadow.camera.bottom = -60;
+sunLight.shadow.camera.near = 1;
+sunLight.shadow.camera.far = 400;
+sunLight.shadow.bias = -0.0003;
+sunLight.shadow.radius = 4;
+scene.add(sunLight);
+
+const hemi = new THREE.HemisphereLight(0xa8c8e8, 0x4a6a3a, 0.4);
+scene.add(hemi);
+
+// =====================================================================
+// 地面（三种场景）
+// =====================================================================
+const contentGroup = new THREE.Group();
+// 整体往左偏，让 3D 内容显示在右侧面板的左侧
+const SCENE_OFFSET_X = -50;
+contentGroup.position.x = SCENE_OFFSET_X;
+scene.add(contentGroup);
+
+const groundGroup = new THREE.Group();
+contentGroup.add(groundGroup);
+
+function buildGrass() {
+  const g = new THREE.Group();
+  // 主地面
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(1000, 1000, 32, 32),
+    new THREE.MeshStandardMaterial({ color: 0x6f8a3e, roughness: 1.0, metalness: 0.0 })
+  );
+  plane.rotation.x = -Math.PI / 2;
+  plane.receiveShadow = true;
+  g.add(plane);
+  // 远处山轮廓（背景）
+  for (let i = 0; i < 12; i++) {
+    const angle = (i / 12) * Math.PI * 2;
+    const dist = 280 + Math.random() * 60;
+    const h = 25 + Math.random() * 35;
+    const w = 60 + Math.random() * 40;
+    const mountain = new THREE.Mesh(
+      new THREE.ConeGeometry(w, h, 5),
+      new THREE.MeshStandardMaterial({ color: 0x6a7a8a, roughness: 1.0, fog: true })
+    );
+    mountain.position.set(Math.cos(angle) * dist, h / 2 - 2, Math.sin(angle) * dist);
+    g.add(mountain);
+  }
+  // 几棵装饰树（稀疏）
+  for (let i = 0; i < 4; i++) {
+    const tree = new THREE.Group();
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 0.7, 4, 8),
+      new THREE.MeshStandardMaterial({ color: 0x5a3a20, roughness: 1.0 })
+    );
+    trunk.position.y = 2;
+    trunk.castShadow = true;
+    tree.add(trunk);
+    const crown = new THREE.Mesh(
+      new THREE.SphereGeometry(2.5, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0x3a6a2a, roughness: 1.0 })
+    );
+    crown.position.y = 6;
+    crown.castShadow = true;
+    tree.add(crown);
+    const r = 50 + Math.random() * 50;
+    const a = Math.random() * Math.PI * 2;
+    tree.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    g.add(tree);
+  }
+  return g;
+}
+
+function buildRoof() {
+  const g = new THREE.Group();
+  // 主平台
+  const platform = new THREE.Mesh(
+    new THREE.BoxGeometry(80, 1.5, 80),
+    new THREE.MeshStandardMaterial({ color: 0x7a8088, roughness: 0.9 })
+  );
+  platform.position.y = -0.75;
+  platform.receiveShadow = true;
+  platform.castShadow = true;
+  g.add(platform);
+  // 屋顶瓦片纹理（用色块模拟）
+  for (let i = -3; i <= 3; i++) {
+    for (let j = -3; j <= 3; j++) {
+      const tile = new THREE.Mesh(
+        new THREE.BoxGeometry(5, 0.05, 5),
+        new THREE.MeshStandardMaterial({ color: 0x6a6e74, roughness: 0.95 })
+      );
+      tile.position.set(i * 5.5, 0.03, j * 5.5);
+      tile.receiveShadow = true;
+      g.add(tile);
+    }
+  }
+  // 围栏
+  const fenceMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.6, roughness: 0.4 });
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    if (Math.abs(Math.cos(a)) < 0.3 && Math.abs(Math.sin(a)) < 0.3) continue;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 2, 6), fenceMat);
+    post.position.set(Math.cos(a) * 39, 1, Math.sin(a) * 39);
+    post.castShadow = true;
+    g.add(post);
+  }
+  // 远处地面（降低一点）
+  const farGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(800, 800),
+    new THREE.MeshStandardMaterial({ color: 0x5a8a3e, roughness: 1.0 })
+  );
+  farGround.rotation.x = -Math.PI / 2;
+  farGround.position.y = -1.6;
+  farGround.receiveShadow = true;
+  g.add(farGround);
+  return g;
+}
+
+function buildSand() {
+  const g = new THREE.Group();
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(800, 800, 40, 40),
+    new THREE.MeshStandardMaterial({ color: 0xd4b878, roughness: 1.0 })
+  );
+  plane.rotation.x = -Math.PI / 2;
+  plane.receiveShadow = true;
+  g.add(plane);
+  // 沙丘起伏
+  for (let i = 0; i < 15; i++) {
+    const r = 30 + Math.random() * 100;
+    const a = Math.random() * Math.PI * 2;
+    const dune = new THREE.Mesh(
+      new THREE.SphereGeometry(4 + Math.random() * 4, 12, 8),
+      new THREE.MeshStandardMaterial({ color: 0xc8a868, roughness: 1.0 })
+    );
+    dune.position.set(Math.cos(a) * r, -2, Math.sin(a) * r);
+    dune.scale.y = 0.3 + Math.random() * 0.3;
+    dune.receiveShadow = true;
+    g.add(dune);
+  }
+  return g;
+}
+
+let currentGround = buildGrass();
+groundGroup.add(currentGround);
+function switchScene(name) {
+  groundGroup.remove(currentGround);
+  currentGround.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  const map = { grass: buildGrass, roof: buildRoof, sand: buildSand };
+  currentGround = map[name]();
+  groundGroup.add(currentGround);
+  state.scene = name;
+  document.getElementById('scene-label').textContent =
+    name === 'grass' ? '草地' : name === 'roof' ? '屋顶' : '沙地';
+}
+
+// 罗盘标
+const compassGroup = new THREE.Group();
+contentGroup.add(compassGroup);
+function rebuildCompass() {
+  compassGroup.clear();
+  const make = (x, z, label, isNorth) => {
+    const marker = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 0.5, 0.4, 16),
+      new THREE.MeshBasicMaterial({ color: isNorth ? 0xd8504a : 0x4a6a8a })
+    );
+    marker.position.set(x, 0.3, z);
+    compassGroup.add(marker);
+  };
+  make(0, -30, 'N', true);
+  make(0, 30, 'S', false);
+  make(30, 0, 'E', false);
+  make(-30, 0, 'W', false);
+}
+rebuildCompass();
+
+// =====================================================================
+// 太阳能板
+// =====================================================================
+const panelGroup = new THREE.Group();
+contentGroup.add(panelGroup);
+
+const PANEL_W = 14, PANEL_D = 9, PANEL_T = 0.22;
+const panelSurface = new THREE.Mesh(
+  new THREE.BoxGeometry(PANEL_W, PANEL_T, PANEL_D),
+  new THREE.MeshStandardMaterial({
+    color: 0x0a1f3d, metalness: 0.6, roughness: 0.35,
+    emissive: 0x0a1430, emissiveIntensity: 0.15
+  })
+);
+panelSurface.position.y = PANEL_T / 2;
+panelSurface.castShadow = true;
+panelSurface.receiveShadow = true;
+panelGroup.add(panelSurface);
+
+// 电池片网格
+const cellMat = new THREE.MeshStandardMaterial({ color: 0x1e3a6a, metalness: 0.5, roughness: 0.4 });
+for (let i = -2; i <= 2; i++) {
+  for (let j = -1; j <= 1; j++) {
+    const cell = new THREE.Mesh(
+      new THREE.BoxGeometry(PANEL_W / 5.2, 0.02, PANEL_D / 3.2),
+      cellMat
+    );
+    cell.position.set(i * (PANEL_W / 5), PANEL_T + 0.01, j * (PANEL_D / 3));
+    panelGroup.add(cell);
+  }
+}
+
+// 板边框
+const frameMat = new THREE.MeshStandardMaterial({ color: 0xb0b8c0, metalness: 0.85, roughness: 0.3 });
+const ft = new THREE.Mesh(new THREE.BoxGeometry(PANEL_W + 0.3, 0.12, 0.12), frameMat);
+ft.position.set(0, PANEL_T / 2, PANEL_D / 2 + 0.06);
+ft.castShadow = true;
+panelGroup.add(ft);
+const fb = ft.clone(); fb.position.z = -PANEL_D / 2 - 0.06; panelGroup.add(fb);
+const fl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, PANEL_D + 0.3), frameMat);
+fl.position.set(-PANEL_W / 2 - 0.06, PANEL_T / 2, 0);
+fl.castShadow = true;
+panelGroup.add(fl);
+const fr = fl.clone(); fr.position.x = PANEL_W / 2 + 0.06; panelGroup.add(fr);
+
+// 支架
+const mountMat = new THREE.MeshStandardMaterial({ color: 0x8a96a8, metalness: 0.7, roughness: 0.4 });
+const mount = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 3, 8), mountMat);
+mount.position.set(0, -1.5, 0);
+mount.castShadow = true;
+panelGroup.add(mount);
+// 支腿
+for (let i = 0; i < 4; i++) {
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 3.5, 6), mountMat);
+  const x = (i % 2 - 0.5) * 6;
+  const z = (Math.floor(i / 2) - 0.5) * 4;
+  leg.position.set(x, -1.75, z);
+  leg.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.1;
+  leg.castShadow = true;
+  panelGroup.add(leg);
+}
+
+// =====================================================================
+// 太阳（用 Mesh + lookAt(camera) 实现面向相机）
+// =====================================================================
+const SUN_RADIUS = 45;
+const sunGroup = new THREE.Group();
+contentGroup.add(sunGroup);
+
+// 太阳贴图：渐变圆盘
+const sunCanvas = document.createElement('canvas');
+sunCanvas.width = 512; sunCanvas.height = 512;
+function makeSunTexture(alt) {
+  const c = sunCanvas.getContext('2d');
+  c.clearRect(0, 0, 512, 512);
+  const g = c.createRadialGradient(256, 256, 0, 256, 256, 256);
+  let coreR, coreG, coreB, midR, midG, midB, edgeR, edgeG, edgeB;
+  if (alt < 5) {
+    coreR = 255; coreG = 240; coreB = 180;
+    midR = 255; midG = 140; midB = 50;
+    edgeR = 220; edgeG = 60; edgeB = 20;
+  } else if (alt < 20) {
+    coreR = 255; coreG = 250; coreB = 220;
+    midR = 255; midG = 200; midB = 100;
+    edgeR = 255; edgeG = 120; edgeB = 40;
+  } else {
+    coreR = 255; coreG = 255; coreB = 255;
+    midR = 255; midG = 235; midB = 180;
+    edgeR = 255; edgeG = 170; edgeB = 80;
+  }
+  g.addColorStop(0, `rgba(${coreR}, ${coreG}, ${coreB}, 1)`);
+  g.addColorStop(0.15, `rgba(${coreR}, ${coreG}, ${coreB}, 0.95)`);
+  g.addColorStop(0.35, `rgba(${midR}, ${midG}, ${midB}, 0.6)`);
+  g.addColorStop(0.7, `rgba(${edgeR}, ${edgeG}, ${edgeB}, 0.2)`);
+  g.addColorStop(1, 'rgba(255, 200, 100, 0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 512, 512);
+  const tex = new THREE.CanvasTexture(sunCanvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// 用 Mesh + lookAt(camera) 实现"面向相机" — 最稳的方式
+const sunMat = new THREE.MeshBasicMaterial({
+  map: makeSunTexture(45),
+  transparent: true,
+  depthWrite: false,
+  depthTest: false,
+  blending: THREE.AdditiveBlending
+});
+const sunQuad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sunMat);
+sunQuad.renderOrder = 999;
+sunGroup.add(sunQuad);
+
+// 太阳光线组（圆锥光柱，有体积感）
+const sunRayGroup = new THREE.Group();
+contentGroup.add(sunRayGroup);
+
+// 圆锥光柱 shader：边缘透明，模拟散光
+const rayVS = `
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  void main() {
+    vNormal = normalize(normalMatrix * normal);
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vViewDir = normalize(-mvPos.xyz);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+const rayFS = `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying vec3 vNormal;
+  varying vec3 vViewDir;
+  void main() {
+    float f = 1.0 - abs(dot(normalize(vNormal), normalize(vViewDir)));
+    f = pow(f, 1.6);
+    gl_FragColor = vec4(uColor, f * uOpacity);
+  }
+`;
+
+function rebuildSunRay(sunPos) {
+  while (sunRayGroup.children.length) {
+    const c = sunRayGroup.children.pop();
+    if (c.geometry) c.geometry.dispose();
+    if (c.material) c.material.dispose();
+  }
+  if (!sunPos) return;
+
+  const panelPos = new THREE.Vector3(0, 3, 0);
+  const sunToPanel = panelPos.clone().sub(sunPos);
+  const dist = sunToPanel.length();
+  const mid = sunPos.clone().add(panelPos).multiplyScalar(0.5);
+
+  // 主光柱：圆锥（顶点在太阳，底面在板子，半径 5）
+  const mainGeo = new THREE.ConeGeometry(5, dist, 32, 1, true);
+  const mainMat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(0xfff0c0) }, uOpacity: { value: 0.35 } },
+    vertexShader: rayVS, fragmentShader: rayFS,
+    transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+  });
+  const mainCone = new THREE.Mesh(mainGeo, mainMat);
+  mainCone.position.copy(mid);
+  // ConeGeometry 顶点 +Y，底面 -Y。让 +Y 指向 sunPos
+  const up = new THREE.Vector3(0, 1, 0);
+  const dir = sunPos.clone().sub(panelPos).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
+  mainCone.quaternion.copy(q);
+  sunRayGroup.add(mainCone);
+
+  // 外层散光：更宽、更淡
+  const outerGeo = new THREE.ConeGeometry(9, dist, 32, 1, true);
+  const outerMat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(0xffd080) }, uOpacity: { value: 0.15 } },
+    vertexShader: rayVS, fragmentShader: rayFS,
+    transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+  });
+  const outerCone = new THREE.Mesh(outerGeo, outerMat);
+  outerCone.position.copy(mid);
+  outerCone.quaternion.copy(q);
+  sunRayGroup.add(outerCone);
+}
+
+// =====================================================================
+// 坐标转换
+// =====================================================================
+function sunPosition3D(alt, az, r) {
+  if (alt <= 0) return null;
+  const alpha = alt * D2R, A = az * D2R;
+  return new THREE.Vector3(
+    -r * Math.cos(alpha) * Math.sin(A),
+    r * Math.sin(alpha),
+    r * Math.cos(alpha) * Math.cos(A)
+  );
+}
+function panelRotation(tilt, azimuth) {
+  const beta = tilt * D2R, gamma = azimuth * D2R;
+  return { ry: -gamma, rx: -beta, order: 'YXZ' };
+}
+
+// =====================================================================
+// UI 绑定
+// =====================================================================
+const cityScroll = document.getElementById('city-scroll');
+CITIES.forEach(city => {
+  const btn = document.createElement('button');
+  btn.className = 'city-btn';
+  btn.textContent = city.name;
+  btn.dataset.lat = city.lat;
+  btn.addEventListener('click', () => selectCity(city));
+  cityScroll.appendChild(btn);
+});
+
+function selectCity(city) {
+  state.lat = city.lat;
+  state.cityName = city.name;
+  document.getElementById('r-lat').value = city.lat;
+  document.querySelectorAll('.city-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector(`.city-btn[data-lat="${city.lat}"]`)?.classList.add('active');
+  updateUI();
+}
+
+document.querySelector(`.city-btn[data-lat="${state.lat}"]`)?.classList.add('active');
+
+const selMonth = document.getElementById('sel-month');
+MONTHS_CN.forEach((m, i) => {
+  const opt = document.createElement('option');
+  opt.value = i + 1;
+  opt.textContent = m;
+  if (i + 1 === state.month) opt.selected = true;
+  selMonth.appendChild(opt);
+});
+selMonth.addEventListener('change', e => {
+  state.month = parseInt(e.target.value);
+  updateDayOptions();
+  updateUI();
+});
+const selDay = document.getElementById('sel-day');
+function updateDayOptions() {
+  selDay.innerHTML = '';
+  const max = MONTHS_DAYS[state.month - 1];
+  const currentDay = Math.min(state.day, max);
+  for (let d = 1; d <= max; d++) {
+    const opt = document.createElement('option');
+    opt.value = d; opt.textContent = d + '日';
+    if (d === currentDay) opt.selected = true;
+    selDay.appendChild(opt);
+  }
+  state.day = currentDay;
+}
+selDay.addEventListener('change', e => { state.day = parseInt(e.target.value); updateUI(); });
+updateDayOptions();
+
+document.getElementById('r-lat').addEventListener('input', e => {
+  state.lat = parseFloat(e.target.value);
+  document.querySelectorAll('.city-btn').forEach(b => b.classList.remove('active'));
+  updateUI();
+});
+document.getElementById('r-time').addEventListener('input', e => { state.time = parseFloat(e.target.value); updateUI(); });
+document.getElementById('r-tilt').addEventListener('input', e => { state.tilt = parseFloat(e.target.value); updateUI(); });
+document.getElementById('r-azimuth').addEventListener('input', e => { state.azimuth = parseFloat(e.target.value); updateUI(); });
+
+document.getElementById('scene-tabs').addEventListener('click', e => {
+  const tab = e.target.closest('.scene-tab');
+  if (!tab) return;
+  document.querySelectorAll('.scene-tab').forEach(t => t.classList.remove('active'));
+  tab.classList.add('active');
+  switchScene(tab.dataset.scene);
+});
+
+function formatTime(t) {
+  const h = Math.floor(t);
+  const m = Math.round((t - h) * 60);
+  return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+}
+
+// =====================================================================
+// 更新
+// =====================================================================
+let lastCalc = {};
+
+function updateUI() {
+  const n = dayOfYear(state.month, state.day);
+  const dec = declination(n);
+  const ha = hourAngle(state.time);
+  const alt = sunAltitude(state.lat, dec, ha);
+  const az = sunAzimuth(state.lat, dec, ha, alt);
+  const sr = sunriseSunset(state.lat, dec);
+  const inc = (az !== null) ? incidenceAngle(alt, az, state.tilt, state.azimuth) : 180;
+  const power = (az !== null) ? instantaneousPower(alt, az, state.tilt, state.azimuth) : 0;
+  const optTilt = optimalAnnualTilt(state.lat);
+
+  lastCalc = { n, dec, ha, alt, az, sr, inc, power, optTilt };
+
+  // 3D 太阳（billboard quad）
+  const sunPos = sunPosition3D(alt, az, SUN_RADIUS);
+  if (sunPos) {
+    sunGroup.position.copy(sunPos);
+    sunGroup.visible = true;
+    // 太阳大小（高度低时显得大）
+    const size = alt < 10 ? 26 : alt < 30 ? 22 : 18;
+    sunQuad.scale.set(size, size, 1);
+    // 太阳贴图（按高度变色）
+    sunMat.map = makeSunTexture(alt);
+    sunMat.needsUpdate = true;
+    // 太阳光方向
+    sunLight.position.copy(sunPos.clone().multiplyScalar(0.8));
+    // 太阳光强度
+    sunLight.intensity = Math.max(0.2, Math.min(1.5, alt / 60 + 0.4));
+    hemi.intensity = Math.max(0.1, alt / 90);
+    // 天空
+    scene.background = makeSkyTexture(alt);
+    scene.fog.color.setHex(alt < 10 ? 0xd0a888 : alt < 30 ? 0xc0d8e8 : 0xb0d0e8);
+  } else {
+    sunGroup.visible = false;
+    sunLight.intensity = 0.15;
+    hemi.intensity = 0.08;
+    scene.background = makeSkyTexture(-5);
+    scene.fog.color.setHex(0x1a2a4a);
+  }
+
+  // 太阳光线（用新组）
+  if (sunPos && alt > 0) {
+    rebuildSunRay(sunPos);
+    // 给板子位置加一点高度作为光线终点
+    const eff = power / 0.85;
+    const c = eff > 0.7 ? 0xfff8d0 : (eff > 0.4 ? 0xffe090 : 0xff8a60);
+    sunRayGroup.children.forEach(c2 => {
+      if (c2.material && c2.material.uniforms && c2.material.uniforms.uColor) {
+        c2.material.uniforms.uColor.value.setHex(c);
+      }
+    });
+  } else {
+    while (sunRayGroup.children.length) {
+      const c = sunRayGroup.children.pop();
+      if (c.geometry) c.geometry.dispose();
+      if (c.material) c.material.dispose();
+    }
+  }
+
+  // 板子旋转
+  const rot = panelRotation(state.tilt, state.azimuth);
+  panelGroup.rotation.set(rot.rx, rot.ry, 0, rot.order);
+  panelGroup.position.set(0, 3.0, 0);
+
+  // HUD 文本
+  document.getElementById('tb-city').textContent = state.cityName;
+  document.getElementById('tb-date').textContent = state.month + '月' + state.day + '日';
+  document.getElementById('tb-time').textContent = formatTime(state.time);
+
+  const dir = state.lat >= 0 ? '°N' : '°S';
+  document.getElementById('val-lat').innerHTML = Math.abs(state.lat).toFixed(1) + '<span class="unit">' + dir + '</span>';
+  document.getElementById('lat-badge').textContent = Math.abs(state.lat).toFixed(1) + dir;
+  document.getElementById('val-date').textContent = state.month + '月' + state.day + '日';
+  document.getElementById('val-time').textContent = formatTime(state.time);
+  document.getElementById('val-tilt').innerHTML = state.tilt.toFixed(1) + '<span class="unit">°</span>';
+  document.getElementById('val-azimuth').innerHTML = state.azimuth.toFixed(0) + '<span class="unit">°</span>';
+
+  // 太阳高度
+  const altEl = document.getElementById('c-altitude');
+  altEl.innerHTML = alt.toFixed(1) + '<span class="unit">°</span>';
+  if (alt < 0) altEl.style.color = 'var(--text-muted)';
+  else if (alt < 15) altEl.style.color = 'var(--warn)';
+  else altEl.style.color = 'var(--text-primary)';
+
+  // 太阳方位
+  const azEl = document.getElementById('c-azimuth');
+  if (az === null) {
+    azEl.textContent = '方位角 太阳在地平线下';
+  } else {
+    const dirA = Math.abs(az) < 5 ? '正南' : (az > 0 ? '南偏西' : '南偏东');
+    azEl.textContent = '方位角 ' + Math.abs(az).toFixed(0) + '° ' + dirA;
+  }
+
+  // 太阳状态
+  const sunState = document.getElementById('sun-state');
+  if (alt <= 0) sunState.textContent = '夜晚';
+  else if (alt < 15) sunState.textContent = '日出日落';
+  else if (alt < 30) sunState.textContent = '早晚';
+  else sunState.textContent = '白天';
+
+  // 板接收
+  const incEl = document.getElementById('c-incidence');
+  incEl.innerHTML = inc.toFixed(1) + '<span class="unit">°</span>';
+  incEl.className = 'result-mini-value' +
+    (alt <= 0 ? ' bad' : inc < 20 ? ' good' : inc < 60 ? ' warn' : ' bad');
+
+  const effPct = Math.max(0, power / 0.85 * 100);
+  const effEl = document.getElementById('c-efficiency');
+  effEl.innerHTML = effPct.toFixed(0) + '<span class="unit">%</span>';
+  effEl.className = 'result-mini-value' +
+    (effPct > 70 ? ' good' : effPct > 40 ? ' warn' : ' bad');
+
+  // 效率条
+  const fill = document.getElementById('eff-fill');
+  fill.style.width = effPct + '%';
+  fill.style.background = effPct > 70 ? 'linear-gradient(90deg, #3aaf6a 0%, #6affb0 100%)' :
+                          effPct > 40 ? 'linear-gradient(90deg, #d8a040 0%, #ffd84a 100%)' :
+                          'linear-gradient(90deg, #d8504a 0%, #ff7a6a 100%)';
+
+  // 板状态
+  const pState = document.getElementById('panel-state');
+  if (alt <= 0) pState.textContent = '无日照';
+  else if (inc < 20) pState.textContent = '最佳';
+  else if (inc < 60) pState.textContent = '可用';
+  else pState.textContent = '低效';
+
+  // 最佳倾角
+  document.getElementById('c-optimal').innerHTML = optTilt.toFixed(1) + '<span class="unit">°</span>';
+
+  // 顶栏太阳高度
+  document.getElementById('tb-sun-alt').textContent = alt.toFixed(0) + '°';
+
+  // 日出日落
+  if (sr) {
+    document.getElementById('c-sunrise').textContent = formatTime(sr.sunrise);
+    document.getElementById('c-sunset').textContent = formatTime(sr.sunset);
+    document.getElementById('c-daylight').innerHTML = (sr.sunset - sr.sunrise).toFixed(1) + '<span style="font-size:10px;color:var(--text-muted);">h</span>';
+  } else {
+    document.getElementById('c-sunrise').textContent = '极夜';
+    document.getElementById('c-sunset').textContent = '极夜';
+    document.getElementById('c-daylight').innerHTML = '0<span style="font-size:10px;color:var(--text-muted);">h</span>';
+  }
+
+  // 板型对比
+  drawCompare();
+}
+
+function drawCompare() {
+  const list = document.getElementById('compare-bars');
+  const latAbs = Math.abs(state.lat);
+  const optTilt = optimalAnnualTilt(state.lat);
+  const fixed = computeYearlyEnergy(state.lat, state.tilt, state.azimuth);
+  const optimal = computeYearlyEnergy(state.lat, optTilt, 0);
+  const seasonal =
+    computeYearlyForPeriod(state.lat, latAbs, 0, 81, 171) +
+    computeYearlyForPeriod(state.lat, Math.max(0, latAbs - 15), 0, 172, 265) +
+    computeYearlyForPeriod(state.lat, latAbs, 0, 266, 355) +
+    computeYearlyForPeriod(state.lat, latAbs + 15, 0, 1, 80);
+  const track1 = optimal * 1.30;
+  const track2 = optimal * 1.42;
+
+  const items = [
+    { name: '固定', sub: '当前角度', kwh: fixed, c1: '#8a9aaa', c2: '#aab8c8', baseline: true },
+    { name: '最佳固定', sub: optTilt.toFixed(0) + '°', kwh: optimal, c1: '#5a8fc7', c2: '#7ab0e8' },
+    { name: '季节调整', sub: '一年4次', kwh: seasonal, c1: '#7a6fc7', c2: '#a08fe8' },
+    { name: '1轴跟踪', sub: '东西向', kwh: track1, c1: '#3a8f5a', c2: '#6affb0' },
+    { name: '2轴跟踪', sub: '完全跟踪', kwh: track2, c1: '#e88a3a', c2: '#ffc870' }
+  ];
+
+  const maxK = Math.max(...items.map(i => i.kwh));
+  list.innerHTML = items.map(it => {
+    const pct = (it.kwh / maxK * 100).toFixed(1);
+    const delta = (it.kwh / fixed * 100 - 100);
+    const deltaStr = (delta >= 0 ? '+' : '') + delta.toFixed(0) + '%';
+    const deltaClass = it.baseline ? 'neutral' : delta > 0 ? '' : 'negative';
+    return `
+      <div class="compare-bar">
+        <div class="compare-bar-label">${it.name}<small>${it.sub}</small></div>
+        <div class="compare-bar-track">
+          <div class="compare-bar-fill" style="width: ${pct}%; --c1: ${it.c1}; --c2: ${it.c2};"></div>
+        </div>
+        <div class="compare-bar-value">${it.kwh.toFixed(0)}<small>kWh</small><span class="delta ${deltaClass}">${deltaStr}</span></div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('city-compare-name').textContent = state.cityName;
+}
+
+// =====================================================================
+// INIT
+// =====================================================================
+updateUI();
+
+// =====================================================================
+// ANIMATION
+// =====================================================================
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  // 太阳 quad 永远面向相机
+  if (sunGroup.visible) {
+    sunQuad.lookAt(camera.position);
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
